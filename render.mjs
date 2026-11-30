@@ -385,9 +385,10 @@ function drawFrame(t) {
   // ---- lyrics
   drawLyrics(t + START);
 
-  // ---- progress bar (true position in the full song)
+  // ---- progress bar (clip-relative when the job is a short cut, else true song position)
   const songT = t + START;
-  const prog = clamp(songT / Math.max(1, DURATION));
+  const isClip = !!CFG.clip;
+  const prog = isClip ? clamp(t / Math.max(1, TOTAL)) : clamp(songT / Math.max(1, DURATION));
   const trackW = PROG_X1 - PROG_X0;
   g.fillStyle = 'rgba(255,255,255,0.14)';
   roundRectPath(g, PROG_X0, PROG_Y - PROG_H / 2, trackW, PROG_H, PROG_H / 2); g.fill();
@@ -408,7 +409,7 @@ function drawFrame(t) {
   g.font = `26px ${MONO}`;
   g.fillStyle = 'rgba(255,255,255,0.55)';
   g.textBaseline = 'alphabetic';
-  const el = fmt(songT), tot = fmt(DURATION);
+  const el = fmt(isClip ? t : songT), tot = fmt(isClip ? TOTAL : DURATION);
   g.fillText(el, PROG_X0, TIMES_Y);
   const tw = g.measureText(tot).width;
   g.fillText(tot, PROG_X1 - tw, TIMES_Y);

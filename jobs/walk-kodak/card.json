@@ -10,9 +10,10 @@
   "outOf": 10,
   "accent": "#D23B2E",
   "offset": 0.0,
-  "start": 0,
+  "start": 13.0,
   "w": 1080,
   "h": 1920,
   "fps": 30,
-  "duration": 167.4275
+  "duration": 167.4275,
+  "clip": 24.0
 }
