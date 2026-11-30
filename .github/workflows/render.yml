@@ -19,6 +19,9 @@ on:
 env:
   JOB_SLUG: ${{ inputs.job }}
 
+permissions:
+  contents: write
+
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -109,8 +112,9 @@ jobs:
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null 2>&1
           fi
           ls segs | sort -V | head -25
-          for f in $(ls segs/seg-*.mp4 | sort -V); do echo "file '$PWD/$f'"; done > list.txt
+          for f in $(ls segs/*.mp4 | sort -V); do echo "file '$PWD/$f'"; done > list.txt
           wc -l list.txt
+          test "$(wc -l < list.txt)" -ge 1 || { echo "no segments"; exit 1; }
           ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i list.txt \
             -c copy -avoid_negative_ts make_zero -movflags +faststart master-video.mp4
           ffprobe -v error -show_entries format=duration,size \
