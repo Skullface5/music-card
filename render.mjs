@@ -463,6 +463,6 @@ if (has('--dump-env')) {
 } else if (has('--stills')) renderStills(arg('--stills', '12,40,95').split(',').map(Number));
 else if (has('--range')) {
   const i0 = argv.indexOf('--range');
-  await renderRange(+argv[i0 + 1], +argv[i0 + 2], arg('--out', 'seg.mp4'));
+  await renderRange(+argv[i0 + 1], Math.min(+argv[i0 + 2], totalFrames), arg('--out', 'seg.mp4'));
 } else if (has('--all')) await renderRange(0, totalFrames, arg('--out', 'out/full.mp4'));
 else console.log(`total ${TOTAL.toFixed(2)}s = ${totalFrames} frames @${FPS}fps`);

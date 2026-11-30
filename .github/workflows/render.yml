@@ -39,7 +39,8 @@ jobs:
           c = json.load(open(f"jobs/{os.environ['JOB_SLUG']}/card.json"))
           fps = int(c.get("fps") or 30)
           dur = float(c["duration"])
-          N = int(round(dur * fps))
+          clip = c.get("clip")
+          N = int(round(min(float(clip) if clip else dur, dur) * fps))
           CH = max(1, min(20, int(os.environ.get("CHUNKS") or 20)))
           base, rem = divmod(N, CH)
           a, inc = 0, []
@@ -121,13 +122,17 @@ jobs:
             -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames \
             -of default=nw=1 master-video.mp4 | tee ffprobe.txt
           mkdir -p stills
-          for t in 20 55 90 140; do
-            ffmpeg -hide_banner -loglevel error -y -ss $t -i master-video.mp4 -frames:v 1 "stills/t$t.png"
+          DURV=$(ffprobe -v error -show_entries format=duration -of csv=p=0 master-video.mp4)
+          for pct in 10 35 60 85; do
+            t=$(python3 -c "print(round(float('$DURV')*$pct/100.0,2))")
+            ffmpeg -hide_banner -loglevel error -y -ss "$t" -i master-video.mp4 -frames:v 1 "stills/tp$pct.png"
           done
+          ls -la stills
           python3 - <<'EOF'
           import json, subprocess, os
           c = json.load(open(f"jobs/{os.environ['JOB_SLUG']}/card.json"))
-          want = float(c["duration"])
+          clip = c.get("clip")
+          want = float(clip) if clip else float(c["duration"])
           got = float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0","master-video.mp4"]).decode())
           frames = subprocess.check_output(["ffprobe","-v","error","-select_streams","v","-count_frames","-show_entries","stream=nb_read_frames","-of","csv=p=0","master-video.mp4"]).decode().strip()
           print(f"want={want} got={got:.3f} frames={frames} vstreams=1(audio added locally)")
@@ -141,10 +146,10 @@ jobs:
           name: ${{ inputs.job }} (run ${{ github.run_id }})
           files: |
             master-video.mp4
-            stills/t20.png
-            stills/t55.png
-            stills/t90.png
-            stills/t140.png
+            stills/tp10.png
+            stills/tp35.png
+            stills/tp60.png
+            stills/tp85.png
             ffprobe.txt
       - uses: actions/upload-artifact@v4
         with:
