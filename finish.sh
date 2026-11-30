@@ -29,4 +29,4 @@ echo "[finish] song=…$(basename "$SONG" | tail -c 40) start=${START}s clip=${C
 "$FFMPEG" -v error -y -i "$VID" -ss "$START" -t "$CLIP" -i "$SONG" \
   -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -shortest "$OUT" || { echo "mux failed"; exit 1; }
 echo "[finish] -> $OUT"
-"$FFMPEG" -v error -show_entries stream=codec_type,codec_name -show_entries format=duration,size -of default=nw=1 "$OUT"
+"${FFPROBE:-/usr/sbin/ffprobe}" -v error -show_entries stream=codec_type,codec_name -show_entries format=duration,size -of default=nw=1 "$OUT"
