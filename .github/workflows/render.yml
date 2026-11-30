@@ -10,17 +10,14 @@ on:
         description: "parallel chunks (free-tier concurrent cap = 20)"
         default: "20"
       crf:
-        description: "x264 crf"
+        description: "reserved (render.mjs encodes crf18/preset medium)"
         default: "18"
       preset:
-        description: "x264 preset"
+        description: "reserved"
         default: "medium"
 
 env:
-  FFMPEG: /usr/bin/ffmpeg
   JOB_SLUG: ${{ inputs.job }}
-  CRF: ${{ inputs.crf }}
-  PRESET: ${{ inputs.preset }}
 
 jobs:
   plan:
@@ -64,6 +61,18 @@ jobs:
           node-version: "20"
       - name: deps
         run: npm install --no-audit --no-fund --loglevel=error
+      - name: ffmpeg
+        run: |
+          set -e
+          FF="$(command -v ffmpeg || true)"
+          if [ -z "$FF" ]; then
+            sudo apt-get update -qq >/dev/null 2>&1
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null 2>&1
+            FF="$(command -v ffmpeg || true)"
+          fi
+          [ -n "$FF" ] || { echo "no ffmpeg"; exit 1; }
+          echo "ffmpeg at $FF ($($FF -version | head -1))"
+          echo "FFMPEG=$FF" >> "$GITHUB_ENV"
       - name: render frames ${{ matrix.start }}..${{ matrix.end }}
         env:
           MC_ENV: jobs/${{ inputs.job }}/env.json
@@ -94,6 +103,11 @@ jobs:
       - name: concat
         run: |
           set -eux
+          FF="$(command -v ffmpeg || true)"
+          if [ -z "$FF" ]; then
+            sudo apt-get update -qq >/dev/null 2>&1
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null 2>&1
+          fi
           ls segs | sort -V | head -25
           for f in $(ls segs/seg-*.mp4 | sort -V); do echo "file '$PWD/$f'"; done > list.txt
           wc -l list.txt
