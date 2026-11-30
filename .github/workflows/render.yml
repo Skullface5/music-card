@@ -1,0 +1,138 @@
+name: render
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "job slug under jobs/"
+        default: "walk-kodak"
+      chunks:
+        description: "parallel chunks (free-tier concurrent cap = 20)"
+        default: "20"
+      crf:
+        description: "x264 crf"
+        default: "18"
+      preset:
+        description: "x264 preset"
+        default: "medium"
+
+env:
+  FFMPEG: /usr/bin/ffmpeg
+  JOB_SLUG: ${{ inputs.job }}
+  CRF: ${{ inputs.crf }}
+  PRESET: ${{ inputs.preset }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+      frames: ${{ steps.gen.outputs.frames }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: gen
+        env:
+          CHUNKS: ${{ inputs.chunks }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os
+          c = json.load(open(f"jobs/{os.environ['JOB_SLUG']}/card.json"))
+          fps = int(c.get("fps") or 30)
+          dur = float(c["duration"])
+          N = int(round(dur * fps))
+          CH = max(1, min(20, int(os.environ.get("CHUNKS") or 20)))
+          base, rem = divmod(N, CH)
+          a, inc = 0, []
+          for i in range(CH):
+              n = base + (1 if i < rem else 0)
+              inc.append({"i": i, "start": a, "end": a + n}); a += n
+          print("matrix=" + json.dumps({"include": inc}))
+          print("frames=" + str(N))
+          EOF
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: deps
+        run: npm install --no-audit --no-fund --loglevel=error
+      - name: render frames ${{ matrix.start }}..${{ matrix.end }}
+        env:
+          MC_ENV: jobs/${{ inputs.job }}/env.json
+        run: |
+          set -e
+          time node render.mjs --job "jobs/${{ inputs.job }}" \
+            --range ${{ matrix.start }} ${{ matrix.end }} \
+            --out "seg_${{ matrix.i }}.mp4"
+          ffprobe -v error -show_entries stream=nb_frames,width,height -of default=nw=1 "seg_${{ matrix.i }}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seg-${{ matrix.i }}
+          path: seg_${{ matrix.i }}.mp4
+          retention-days: 5
+          compression-level: 0
+
+  finalize:
+    needs: [plan, render]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: segs
+          pattern: seg-*
+          merge-multiple: true
+      - name: concat
+        run: |
+          set -eux
+          ls segs | sort -V | head -25
+          for f in $(ls segs/seg-*.mp4 | sort -V); do echo "file '$PWD/$f'"; done > list.txt
+          wc -l list.txt
+          ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i list.txt \
+            -c copy -avoid_negative_ts make_zero -movflags +faststart master-video.mp4
+          ffprobe -v error -show_entries format=duration,size \
+            -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames \
+            -of default=nw=1 master-video.mp4 | tee ffprobe.txt
+          mkdir -p stills
+          for t in 20 55 90 140; do
+            ffmpeg -hide_banner -loglevel error -y -ss $t -i master-video.mp4 -frames:v 1 "stills/t$t.png"
+          done
+          python3 - <<'EOF'
+          import json, subprocess, os
+          c = json.load(open(f"jobs/{os.environ['JOB_SLUG']}/card.json"))
+          want = float(c["duration"])
+          got = float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0","master-video.mp4"]).decode())
+          frames = subprocess.check_output(["ffprobe","-v","error","-select_streams","v","-count_frames","-show_entries","stream=nb_read_frames","-of","csv=p=0","master-video.mp4"]).decode().strip()
+          print(f"want={want} got={got:.3f} frames={frames} vstreams=1(audio added locally)")
+          assert abs(got - want) < 0.15, "duration mismatch"
+          print("CONCAT OK")
+          EOF
+      - name: release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_id }}
+          name: ${{ inputs.job }} (run ${{ github.run_id }})
+          files: |
+            master-video.mp4
+            stills/t20.png
+            stills/t55.png
+            stills/t90.png
+            stills/t140.png
+            ffprobe.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.job }}-video
+          path: |
+            master-video.mp4
+            stills/
+            ffprobe.txt
+          retention-days: 14

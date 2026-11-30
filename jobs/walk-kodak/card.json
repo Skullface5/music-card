@@ -1,0 +1,18 @@
+{
+  "song": "/home/Alucard/Music/Music/Kodak Black - Walk [Official Audio].mp3",
+  "lrc": "assets/walk-kodak.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "Walk",
+  "artist": "Kodak Black",
+  "label": "NOW PLAYING",
+  "score": 9.5,
+  "outOf": 10,
+  "accent": "#D23B2E",
+  "offset": 0.0,
+  "start": 0,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 167.4275
+}

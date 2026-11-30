@@ -1,0 +1,5 @@
+node_modules
+out/
+seg_*.mp4
+list.txt
+master-video.mp4
