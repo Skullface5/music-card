@@ -106,24 +106,59 @@ function parseLRC(txt) {
   return out.filter((l, i, A) => i === 0 || Math.abs(l.t - A[i - 1].t) > 0.001);
 }
 
-function buildLines(raw) {
+function buildLines(raw, wordsJson) {
   const lines = raw.filter((l) => l.text.length > 0);
   for (let i = 0; i < lines.length; i++) {
     const next = lines[i + 1];
     lines[i].tEnd = next ? next.t : lines[i].t + 5;
     lines[i].words = lines[i].text.split(/\s+/).filter(Boolean);
-    lines[i].size = fitLineSize(lines[i].text);
+    lines[i].lay = layoutLine(lines[i].text);
+    // optional per-word times (assets/<slug>.words.json), line-index aligned
+    const wt = wordsJson && wordsJson[i];
+    if (Array.isArray(wt) && wt.length === lines[i].words.length) lines[i].wtimes = wt;
   }
   return lines;
 }
 
-/* largest font (<= LYRIC_SIZE_MAX, even steps) at which the line fits on one row */
-function fitLineSize(text) {
-  for (let s = LYRIC_SIZE_MAX; s > LYRIC_SIZE_MIN; s -= 2) {
-    ctx.font = fontStr('IB', s);
-    if (ctx.measureText(text).width <= LYRIC_W) return s;
+/* Wrap instead of shrinking: biggest readable size that fits in <= 2 rows. */
+function layoutLine(text) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const trySize = (size) => {
+    ctx.font = fontStr('IB', size);
+    const sp = ctx.measureText(' ').width;
+    const ww = words.map((w) => ctx.measureText(w).width);
+    const rows = []; let cur = [], curW = 0;
+    for (let k = 0; k < words.length; k++) {
+      const add = (cur.length ? sp : 0) + ww[k];
+      if (curW + add > LYRIC_W && cur.length) { rows.push({ idx: cur, w: curW }); cur = []; curW = 0; }
+      curW += (cur.length ? sp : 0) + ww[k];
+      cur.push(k);
+    }
+    if (cur.length) rows.push({ idx: cur, w: curW });
+    // keep the last row from holding a single orphan word
+    if (rows.length === 2 && rows[1].idx.length === 1 && rows[0].idx.length > 2) {
+      const mv = rows[0].idx.pop(), mw = ww[mv];
+      rows[0].w -= sp + mw;
+      rows[1].idx.unshift(mv); rows[1].w += sp + mw;
+    }
+    return { size, rows, ww, sp, words };
+  };
+  for (const s of LYRIC_SIZES) {
+    const L = trySize(s);
+    if (L.rows.length <= LYRIC_MAX_ROWS) return L;
   }
-  return LYRIC_SIZE_MIN;
+  return trySize(LYRIC_SIZES[LYRIC_SIZES.length - 1]);
+}
+
+/* vertical centre of every line, in one continuous column (px from the top of the block) */
+function lineCenters(lines) {
+  const C = []; let y = 0;
+  for (const L of lines) {
+    const h = L.lay.rows.length * LYRIC_ROW_H;
+    C.push(y + h / 2);
+    y += h + LYRIC_LINE_GAP;
+  }
+  return C;
 }
 
 /* ------------------------------------------------------------------ text utils */
@@ -173,12 +208,14 @@ const CUR_CY = 1186;
 const PROG_X0 = 90, PROG_X1 = W - 90, PROG_Y = 1582, PROG_H = 8;
 const TIMES_Y = 1630;
 
-/* Spotify-style lyric column: one row per line, scrolled vertically */
-const LYRIC_W = 940, LYRIC_SIZE_MAX = 54, LYRIC_SIZE_MIN = 26, LYRIC_INACTIVE = 34;
-const LYRIC_GAP = 128, LYRIC_TOP = 992, LYRIC_BOT = 1568, LYRIC_SLIDE = 0.42;
+/* Spotify-style lyric column: lines wrap to <=2 rows, the stack scrolls */
+const LYRIC_W = 940, LYRIC_MAX_ROWS = 2;
+const LYRIC_SIZES = [48, 44, 40, 36, 32];
+const LYRIC_ROW_H = 66, LYRIC_LINE_GAP = 26, LYRIC_SLIDE = 0.42;
+const LYRIC_TOP = 1004, LYRIC_BOT = 1560;
 
 /* ------------------------------------------------------------------ state */
-let COVER_IMG = null, BG_IMG = null, LINES = [], ENV = null, TOTAL = 0;
+let COVER_IMG = null, BG_IMG = null, LINES = [], ENV = null, TOTAL = 0, LYRIC_C = [];
 const main = createCanvas(W, H);
 const ctx = main.getContext('2d');
 
@@ -188,7 +225,18 @@ async function init() {
   TOTAL = CLIP ? Math.min(CLIP, DURATION - START) : (DURATION - START);
   COVER_IMG = await loadImage(COVER);
   BG_IMG = BGP && fs.existsSync(BGP) ? await loadImage(BGP) : COVER_IMG;
-  if (LRC && fs.existsSync(LRC)) LINES = buildLines(parseLRC(fs.readFileSync(LRC, 'utf8')));
+  if (LRC && fs.existsSync(LRC)) {
+    const wordsPath = CFG.words ? res(CFG.words)
+      : path.join(JOB_DIR, 'assets', path.basename(JOB_DIR) + '.words.json');
+    let WJ = null;
+    if (fs.existsSync(wordsPath)) { try { WJ = JSON.parse(fs.readFileSync(wordsPath, 'utf8')); } catch { WJ = null; } }
+    LINES = buildLines(parseLRC(fs.readFileSync(LRC, 'utf8')), WJ);
+    LYRIC_C = lineCenters(LINES);
+    if (process.env.MC_DEBUG) {
+      const nw = LINES.filter((l) => l.wtimes).length;
+      console.error(`[debug] words=${wordsPath} loaded=${WJ ? 'yes' : 'no'} linesWithWordTimes=${nw}/${LINES.length}`);
+    }
+  }
   if (process.env.MC_ENV && fs.existsSync(process.env.MC_ENV)) {
     ENV = Float32Array.from(JSON.parse(fs.readFileSync(process.env.MC_ENV, 'utf8')));
   } else if (!has('--no-env')) ENV = envelope(SONG, DURATION);
@@ -208,59 +256,57 @@ function drawLyrics(t) {
   const localT = t - (cur.t + OFFSET);
 
   // The column scrolls, Spotify-style: at every line change the whole stack
-  // glides up one row so the upcoming line rises into the centre while the
-  // line that was centred slides up and fades out. s = continuous position
-  // of the "centred row" in line indices.
-  const s = (i - 1) + eio(localT / LYRIC_SLIDE);
-  const last = LINES.length - 1;
+  // glides up so the upcoming line rises into the centre while the previous
+  // one slides out. s = scroll position in pixels along the lyric column.
+  const c0 = i > 0 ? LYRIC_C[i - 1] : LYRIC_C[i] - 84;
+  const s = lerp(c0, LYRIC_C[i], eio(localT / LYRIC_SLIDE));
 
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 
-  for (let j = Math.max(0, i - 4); j <= Math.min(last, i + 4); j++) {
+  for (let j = 0; j < LINES.length; j++) {
+    const cj = CUR_CY + (LYRIC_C[j] - s);            // this line's centre on screen
+    if (cj < LYRIC_TOP - 130 || cj > LYRIC_BOT + 130) continue;
     const L = LINES[j];
-    const d = j - s;                          // rows relative to the centre
-    const w = 1 - clamp(Math.abs(d));         // 1 centred, 0 one row away
-    const size = Math.min(lerp(LYRIC_INACTIVE, L.size, w), L.size);
-    const y = CUR_CY + d * LYRIC_GAP + size * 0.36;
-    const edge = clamp((y - LYRIC_TOP) / 70) * clamp((LYRIC_BOT - y) / 70);
+    const lay = L.lay;
+    const w = 1 - clamp(Math.abs(LYRIC_C[j] - s) / 170);   // 1 centred, 0 further away
+    const edge = clamp((cj - LYRIC_TOP) / 60) * clamp((LYRIC_BOT - cj) / 60);
     if (edge <= 0.002) continue;
     const alpha = lerp(0.26, 1, w) * edge;
     const active = j === i;
+    const rows = lay.rows, size = lay.size;
+    const y0 = cj - (rows.length - 1) * LYRIC_ROW_H / 2 + size * 0.35;
+
+    // karaoke pacing: real per-word vocal times when we have them, else even split
+    const n = L.words.length;
+    const span = Math.max(0.4, L.tEnd - L.t);
+    const per = clamp(span / (n + 0.8), 0.15, 0.42);
 
     ctx.font = fontStr('IB', size);
-    const words = L.words;
-    const spW = ctx.measureText(' ').width;
-    const ww = words.map((x) => ctx.measureText(x).width);
-    const totalW = ww.reduce((a, b) => a + b, 0) + spW * Math.max(0, words.length - 1);
-    let x = CX - totalW / 2;
-
-    // karaoke pacing for the line being sung
-    let per = 0;
-    if (active) {
-      const span = Math.max(0.4, L.tEnd - L.t);
-      per = clamp(span / (words.length + 0.8), 0.15, 0.42);
-    }
-
-    for (let k = 0; k < words.length; k++) {
-      let sung = true, isNow = false;
-      if (active) {
-        const wStart = (L.t + OFFSET) + k * per;
-        sung = t >= wStart;
-        isNow = sung && t < wStart + per + 0.10;
-      }
-      ctx.globalAlpha = alpha;
-      if (isNow && w > 0.05) {
-        ctx.save();
+    for (let r = 0; r < rows.length; r++) {
+      const y = y0 + r * LYRIC_ROW_H;
+      let x = CX - rows[r].w / 2;
+      for (const k of rows[r].idx) {
+        let sung = true, isNow = false;
+        if (active) {
+          const ws = Math.max(L.wtimes ? L.wtimes[k] : L.t + k * per, L.t);
+          const we = L.wtimes ? (L.wtimes[k + 1] != null ? L.wtimes[k + 1] : L.tEnd) : L.t + (k + 1) * per;
+          sung = t >= ws + OFFSET;
+          isNow = sung && t < we + OFFSET + 0.06;
+        }
         ctx.globalAlpha = alpha;
-        ctx.shadowColor = ACCENT; ctx.shadowBlur = 22 * w;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(words[k], x, y);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = sung ? '#FFFFFF' : 'rgba(255,255,255,0.34)';
-        ctx.fillText(words[k], x, y);
+        if (isNow && w > 0.05 && active) {
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.shadowColor = ACCENT; ctx.shadowBlur = 22 * w;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(L.words[k], x, y);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = sung ? '#FFFFFF' : 'rgba(255,255,255,0.34)';
+          ctx.fillText(L.words[k], x, y);
+        }
+        x += lay.ww[k] + lay.sp;
       }
-      x += ww[k] + spW;
     }
     ctx.globalAlpha = 1;
   }

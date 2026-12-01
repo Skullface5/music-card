@@ -78,6 +78,8 @@ def norm(w):
 
 
 def parse_lrc(txt):
+    """Mirror render.mjs exactly: collect all stamps (empty text included),
+    stable-sort by time, collapse duplicate timestamps, THEN drop empties."""
     out = []
     for raw in txt.split("\n"):
         m = re.search(r"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]", raw)
@@ -85,23 +87,29 @@ def parse_lrc(txt):
             continue
         t = int(m.group(1)) * 60 + int(m.group(2)) + (int(m.group(3)) / (10 ** len(m.group(3))) if m.group(3) else 0)
         out.append((t, re.sub(r"\[[^\]]*\]", "", raw).strip()))
-    return out
+    out.sort(key=lambda x: x[0])
+    ded = []
+    for t, text in out:
+        if ded and abs(t - ded[-1][0]) <= 0.001:
+            continue
+        ded.append((t, text))
+    return [(t, text) for t, text in ded if text]
 
 
 def align(lines, words):
-    """lyric lines -> new start times, via word-level sequence alignment."""
+    """lyric lines -> new start times + per-word times, via word-level alignment."""
     STOP = {"music", "__"}
     A = [(t, norm(w)) for t, w in words if norm(w) and norm(w) not in STOP]
     lw = []
     for i, (_, text) in enumerate(lines):
-        for tok in text.split():
+        for k, tok in enumerate(text.split()):
             n = norm(tok)
             if n:
-                lw.append((i, n))
+                lw.append((i, k, n))
     if not A or not lw:
-        return None, 0.0
+        return None, 0.0, None
     a = [w for _, w in A]
-    b = [w for _, w in lw]
+    b = [w for _, _, w in lw]
     sm = difflib.SequenceMatcher(a=a, b=b, autojunk=False)
     t_of = {}
     for blk in sm.get_matching_blocks():
@@ -127,13 +135,41 @@ def align(lines, words):
             times[i] = times[prev] + 2.0
         else:
             times[i] = (times[prev] + times[nxt]) / 2
-    return times, ratio
+
+    # per-word times, anchored on each line's own start so a different cut's
+    # absolute offset can't leak in
+    word_times = []
+    for i, (t0, text) in enumerate(lines):
+        nw = len(text.split())
+        if nw == 0:
+            word_times.append(None); continue
+        known = {lw[k][1]: t for k, t in t_of.items() if lw[k][0] == i}
+        if len(known) < max(1, int(0.5 * nw)):
+            word_times.append(None); continue
+        anchor = min(known.items(), key=lambda kv: kv[1])          # (word idx, asr t)
+        wt = [None] * nw
+        for k, t in known.items():
+            # anchor on OUR verified line start, not the ASR timeline
+            wt[k] = lines[i][0] + (t - anchor[1])
+        ks = [k for k in range(nw) if wt[k] is not None]
+        for k in range(nw):
+            if wt[k] is None:
+                prev = max([x for x in ks if x < k], default=None)
+                nxt = min([x for x in ks if x > k], default=None)
+                wt[k] = wt[prev] + (wt[nxt] - wt[prev]) * (k - prev) / (nxt - prev) if prev is not None and nxt is not None \
+                    else (wt[prev] + 0.25 * (k - prev) if prev is not None else wt[nxt] - 0.25 * (nxt - k))
+        # keep monotonic and inside the line
+        for k in range(1, nw):
+            wt[k] = max(wt[k], wt[k - 1] + 0.02)
+        word_times.append([round(x, 3) for x in wt])
+    return times, ratio, word_times
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--slug", required=True)
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--words", action="store_true", help="also write assets/<slug>.words.json (per-word times)")
     ap.add_argument("--video", default=None)
     ap.add_argument("--query", default=None)
     a = ap.parse_args()
@@ -147,20 +183,20 @@ def main():
     cands = [(0, 0, a.video, "forced", "")] if a.video else candidates(q, sdur)
     print(f"[{a.slug}] song={sdur:.1f}s  {len(lines)} lines  candidates={[(c[2], c[1]) for c in cands[:4]]}")
     best = None
-    for delta, cdur, vid, ch, ti in cands[:4]:
+    for delta, cdur, vid, ch, ti in cands[:5]:
         words = fetch_words(vid)
         if not words:
             print(f"   {vid} ({cdur:.0f}s) no captions")
             continue
-        times, ratio = align(lines, words)
+        times, ratio, wt = align(lines, words)
         print(f"   {vid} ({cdur:.0f}s, {ch[:22]}) words={len(words)} match={ratio:.2f}")
         if times and (best is None or ratio > best[0]):
-            best = (ratio, vid, cdur, times)
-        if ratio > 0.7:
+            best = (ratio, vid, cdur, times, wt)
+        if ratio > 0.62:
             break
     if not best:
         print(f"[{a.slug}] FAILED: no usable captions"); return 2
-    ratio, vid, cdur, times = best
+    ratio, vid, cdur, times, wt = best
     news = [(round(times[i], 2), lines[i][1]) for i in range(len(lines))]
     news.sort()
     old = sorted(lines)
@@ -170,6 +206,15 @@ def main():
     def fmt(t):
         m = int(t // 60); s = t - m * 60
         return "[%02d:%05.2f]" % (m, s)
+
+    if a.words and ratio >= 0.5:
+        n = sum(1 for x in (wt or []) if x)
+        if n >= 4:
+            outp = os.path.join(job, "assets", f"{a.slug}.words.json")
+            json.dump(wt, open(outp, "w"))
+            print(f"   words.json: {n}/{len(lines)} lines with per-word times -> {outp}")
+        else:
+            print(f"   words.json: only {n} lines usable, skipped")
 
     if a.apply:
         with open(lrc_path, "w") as f:
