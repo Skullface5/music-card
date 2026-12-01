@@ -199,20 +199,23 @@ const fmt = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); const ss 
 
 /* ------------------------------------------------------------------ layout */
 const CX = W / 2;
-const CARD_W = 880, CARD_H = CARD_W * 9 / 16, CARD_R = 26, CARD_TOP = 236;
-const LABEL_Y = 132;
-const TITLE_Y = 812;
-const ARTIST_Y = 866;
-const RATING_Y = 936;
-const CUR_CY = 1186;
-const PROG_X0 = 90, PROG_X1 = W - 90, PROG_Y = 1582, PROG_H = 8;
-const TIMES_Y = 1630;
+/* Layout targets TikTok's safe area: content lives between the top search/status
+   bar (~230px) and the caption/music block (~1650px), and never reaches the
+   right-hand like/comment rail (x > ~930 below y 1150). */
+const CARD_W = 800, CARD_H = CARD_W * 9 / 16, CARD_R = 24, CARD_TOP = 300;
+const LABEL_Y = 250;
+const TITLE_Y = 838;
+const ARTIST_Y = 892;
+const RATING_Y = 954;
+const CUR_CY = 1176;
+const PROG_X0 = 90, PROG_X1 = W - 90, PROG_Y = 1486, PROG_H = 8;
+const TIMES_Y = 1526;
 
 /* Spotify-style lyric column: lines wrap to <=2 rows, the stack scrolls */
-const LYRIC_W = 940, LYRIC_MAX_ROWS = 2;
-const LYRIC_SIZES = [48, 44, 40, 36, 32];
-const LYRIC_ROW_H = 66, LYRIC_LINE_GAP = 26, LYRIC_SLIDE = 0.42;
-const LYRIC_TOP = 1004, LYRIC_BOT = 1560;
+const LYRIC_W = 760, LYRIC_MAX_ROWS = 2;
+const LYRIC_SIZES = [46, 42, 38, 34, 30];
+const LYRIC_ROW_H = 64, LYRIC_LINE_GAP = 24, LYRIC_SLIDE = 0.42;
+const LYRIC_TOP = 1032, LYRIC_BOT = 1408;
 
 /* ------------------------------------------------------------------ state */
 let COVER_IMG = null, BG_IMG = null, LINES = [], ENV = null, TOTAL = 0, LYRIC_C = [];
@@ -412,10 +415,18 @@ function drawFrame(t) {
   g.strokeStyle = 'rgba(255,255,255,0.16)'; g.lineWidth = 1.5;
   roundRectPath(g, cx0, cy0, CARD_W, CARD_H, CARD_R); g.stroke();
 
-  // ---- title / artist
+  // ---- title / artist (auto-fit so a long title can't reach the UI rail)
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-  track(g, TITLE, CX, TITLE_Y, { size: 74, fam: 'IB', sp: -0.01, align: 'center', color: '#FFFFFF' });
-  if (ARTIST) track(g, ARTIST, CX, ARTIST_Y, { size: 38, fam: 'IR', sp: 0.01, align: 'center', color: 'rgba(255,255,255,0.58)' });
+  let tSize = 74;
+  g.font = fontStr('IB', tSize);
+  while (tSize > 40 && g.measureText(TITLE).width > 880) { tSize -= 2; g.font = fontStr('IB', tSize); }
+  track(g, TITLE, CX, TITLE_Y, { size: tSize, fam: 'IB', sp: -0.01, align: 'center', color: '#FFFFFF' });
+  if (ARTIST) {
+    let aSize = 38;
+    g.font = fontStr('IR', aSize);
+    while (aSize > 26 && g.measureText(ARTIST).width > 880) { aSize -= 1; g.font = fontStr('IR', aSize); }
+    track(g, ARTIST, CX, ARTIST_Y, { size: aSize, fam: 'IR', sp: 0.01, align: 'center', color: 'rgba(255,255,255,0.58)' });
+  }
 
   // ---- rating
   drawRating(t);
