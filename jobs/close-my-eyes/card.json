@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/2Pac - Close my Eyes.mp3",
+  "lrc": "assets/close-my-eyes.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "Close My Eyes",
+  "artist": "2Pac",
+  "label": "NOW PLAYING",
+  "score": 9.0,
+  "outOf": 10,
+  "accent": "#9E5C2C",
+  "offset": 0.0,
+  "start": 47.3,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 250.6943,
+  "clip": 24.0
+}

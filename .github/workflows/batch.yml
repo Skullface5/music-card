@@ -1,0 +1,151 @@
+name: batch
+
+# Render several jobs in one run: jobs x chunks_each matrix entries, all concat'd
+# and published to a single release as master-<job>.mp4.
+#   gh workflow run batch.yml -f jobs="a-lot,tunnel-vision" -f chunks_each=10
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: "comma-separated job slugs under jobs/"
+        default: "a-lot"
+      chunks_each:
+        description: "chunks per job — keep jobs x chunks_each <= 20 (free-tier cap)"
+        default: "10"
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+      jobs: ${{ steps.gen.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: gen
+        env:
+          JOBS: ${{ inputs.jobs }}
+          CHUNKS: ${{ inputs.chunks_each }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os
+          jobs = [j.strip() for j in os.environ["JOBS"].split(",") if j.strip()]
+          ch = max(1, min(20, int(os.environ.get("CHUNKS") or 10)))
+          inc = []
+          for j in jobs:
+              c = json.load(open(f"jobs/{j}/card.json"))
+              fps = int(c.get("fps") or 30)
+              dur = float(c["duration"])
+              clip = c.get("clip")
+              N = int(round(min(float(clip) if clip else dur, dur) * fps))
+              base, rem = divmod(N, ch)
+              a = 0
+              for i in range(ch):
+                  n = base + (1 if i < rem else 0)
+                  if n <= 0:
+                      continue
+                  inc.append({"job": j, "i": i, "start": a, "end": a + n}); a += n
+          print("matrix=" + json.dumps({"include": inc}))
+          print("jobs=" + json.dumps(jobs))
+          EOF
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: deps
+        run: npm install --no-audit --no-fund --loglevel=error
+      - name: ffmpeg
+        run: |
+          set -e
+          FF="$(command -v ffmpeg || true)"
+          if [ -z "$FF" ]; then
+            sudo apt-get update -qq >/dev/null 2>&1
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null 2>&1
+            FF="$(command -v ffmpeg || true)"
+          fi
+          [ -n "$FF" ] || { echo "no ffmpeg"; exit 1; }
+          echo "FFMPEG=$FF" >> "$GITHUB_ENV"
+      - name: render ${{ matrix.job }} ${{ matrix.start }}..${{ matrix.end }}
+        env:
+          MC_ENV: jobs/${{ matrix.job }}/env.json
+        run: |
+          set -e
+          time node render.mjs --job "jobs/${{ matrix.job }}" \
+            --range ${{ matrix.start }} ${{ matrix.end }} \
+            --out "seg_${{ matrix.job }}_${{ matrix.i }}.mp4"
+          ffprobe -v error -show_entries stream=nb_frames,width,height -of default=nw=1 "seg_${{ matrix.job }}_${{ matrix.i }}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seg-${{ matrix.job }}-${{ matrix.i }}
+          path: seg_${{ matrix.job }}_${{ matrix.i }}.mp4
+          retention-days: 5
+          compression-level: 0
+
+  finalize:
+    needs: [plan, render]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: segs
+          pattern: seg-*
+          merge-multiple: true
+      - name: concat
+        env:
+          JOBS: ${{ needs.plan.outputs.jobs }}
+        run: |
+          set -eux
+          FF="$(command -v ffmpeg || true)"
+          if [ -z "$FF" ]; then
+            sudo apt-get update -qq >/dev/null 2>&1
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null 2>&1
+          fi
+          mkdir -p out stills
+          python3 -c "import json,os;[print(j) for j in json.loads(os.environ['JOBS'])]" > joblist.txt
+          while read -r J; do
+            [ -n "$J" ] || continue
+            for f in $(ls segs/seg_${J}_*.mp4 | sort -t_ -k3 -n); do echo "file '$PWD/$f'"; done > list_$J.txt
+            wc -l list_$J.txt
+            ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i list_$J.txt \
+              -c copy -avoid_negative_ts make_zero -movflags +faststart "out/master-$J.mp4"
+            ffprobe -v error -show_entries format=duration,size -of default=nw=1 "out/master-$J.mp4"
+            DURV=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "out/master-$J.mp4")
+            ffmpeg -hide_banner -loglevel error -y -ss "$(python3 -c "print(round(float('$DURV')*0.35,2))")" \
+              -i "out/master-$J.mp4" -frames:v 1 "stills/$J-review.png"
+            python3 - "$J" <<'EOF'
+          import json, subprocess, sys, os
+          j = sys.argv[1]
+          c = json.load(open(f"jobs/{j}/card.json"))
+          want = float(c.get("clip") or c["duration"])
+          got = float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",f"out/master-{j}.mp4"]).decode())
+          print(f"{j}: want={want} got={got:.3f}")
+          assert abs(got - want) < 0.15, f"{j} duration mismatch"
+          EOF
+          done < joblist.txt
+          ls -la out stills
+      - name: release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: batch-${{ github.run_id }}
+          name: batch (run ${{ github.run_id }})
+          files: |
+            out/*.mp4
+            stills/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: masters
+          path: out/
+          retention-days: 14

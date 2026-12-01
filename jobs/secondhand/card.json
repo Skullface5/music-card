@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/Don Toliver - Secondhand (feat. Rema) [Official Visualizer].mp3",
+  "lrc": "assets/secondhand.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "Secondhand",
+  "artist": "Don Toliver, Rema",
+  "label": "NOW PLAYING",
+  "score": 8.9,
+  "outOf": 10,
+  "accent": "#699E3F",
+  "offset": 0.0,
+  "start": 17.85,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 226.6732,
+  "clip": 24.0
+}

@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/Don Toliver - No Pole [Official Visualizer].mp3",
+  "lrc": "assets/no-pole.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "No Pole",
+  "artist": "Don Toliver",
+  "label": "NOW PLAYING",
+  "score": 9.1,
+  "outOf": 10,
+  "accent": "#C60060",
+  "offset": 0.0,
+  "start": 26.25,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 187.6521,
+  "clip": 24.0
+}

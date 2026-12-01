@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/Metro Boomin - Space Cadet ft. Gunna.mp3",
+  "lrc": "assets/space-cadet.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "Space Cadet",
+  "artist": "Metro Boomin, Gunna",
+  "label": "NOW PLAYING",
+  "score": 9.1,
+  "outOf": 10,
+  "accent": "#00579E",
+  "offset": 0.0,
+  "start": 16.56,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 214.3086,
+  "clip": 24.0
+}

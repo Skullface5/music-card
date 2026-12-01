@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/Amy Winehouse - Back To Black.mp3",
+  "lrc": "assets/back-to-black.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "Back to Black",
+  "artist": "Amy Winehouse",
+  "label": "NOW PLAYING",
+  "score": 9.8,
+  "outOf": 10,
+  "accent": "#449E2D",
+  "offset": 0.0,
+  "start": 78.0,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 240.0479,
+  "clip": 24.0
+}

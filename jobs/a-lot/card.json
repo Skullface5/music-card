@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/21 Savage - a lot (Official Video) ft. J. Cole.mp3",
+  "lrc": "assets/a-lot.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "A Lot",
+  "artist": "21 Savage, J. Cole",
+  "label": "NOW PLAYING",
+  "score": 9.6,
+  "outOf": 10,
+  "accent": "#9E6D36",
+  "offset": 0.0,
+  "start": 19.49,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 391.651,
+  "clip": 24.0
+}

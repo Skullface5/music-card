@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/Kodak Black - Tunnel Vision.mp3",
+  "lrc": "assets/tunnel-vision.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "Tunnel Vision",
+  "artist": "Kodak Black",
+  "label": "NOW PLAYING",
+  "score": 9.2,
+  "outOf": 10,
+  "accent": "#E92F00",
+  "offset": 0.0,
+  "start": 50.33,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 245.0054,
+  "clip": 24.0
+}

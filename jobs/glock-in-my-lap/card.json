@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/21 Savage & Metro Boomin - Glock In My Lap (Official Music Video).mp3",
+  "lrc": "assets/glock-in-my-lap.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "Glock in My Lap",
+  "artist": "21 Savage, Metro Boomin",
+  "label": "NOW PLAYING",
+  "score": 9.3,
+  "outOf": 10,
+  "accent": "#9E3322",
+  "offset": 0.0,
+  "start": 58.8,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 198.6699,
+  "clip": 24.0
+}

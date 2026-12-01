@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/21 Savage - redrum (Official Audio).mp3",
+  "lrc": "assets/redrum.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "Redrum",
+  "artist": "21 Savage",
+  "label": "NOW PLAYING",
+  "score": 9.4,
+  "outOf": 10,
+  "accent": "#B5642A",
+  "offset": 0.0,
+  "start": 64.24,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 272.2307,
+  "clip": 24.0
+}

@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/Don Toliver - No Idea [Official Music Video].mp3",
+  "lrc": "assets/no-idea.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "No Idea",
+  "artist": "Don Toliver",
+  "label": "NOW PLAYING",
+  "score": 9.3,
+  "outOf": 10,
+  "accent": "#9E0013",
+  "offset": 0.0,
+  "start": 61.2,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 153.4026,
+  "clip": 24.0
+}

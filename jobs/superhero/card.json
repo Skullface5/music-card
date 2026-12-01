@@ -1,0 +1,19 @@
+{
+  "song": "/home/Alucard/Music/Music/Metro Boomin & Future - Superhero (Heroes & Villains) [Official Music Video].mp3",
+  "lrc": "assets/superhero.lrc",
+  "cover": "assets/cover.jpg",
+  "bg": "assets/bg_blur.jpg",
+  "title": "Superhero (Heroes & Villains)",
+  "artist": "Metro Boomin, Future, Chris Brown",
+  "label": "NOW PLAYING",
+  "score": 9.2,
+  "outOf": 10,
+  "accent": "#9E843F",
+  "offset": 0.0,
+  "start": 7.82,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30,
+  "duration": 188.5693,
+  "clip": 24.0
+}
