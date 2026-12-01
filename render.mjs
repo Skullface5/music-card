@@ -112,8 +112,18 @@ function buildLines(raw) {
     const next = lines[i + 1];
     lines[i].tEnd = next ? next.t : lines[i].t + 5;
     lines[i].words = lines[i].text.split(/\s+/).filter(Boolean);
+    lines[i].size = fitLineSize(lines[i].text);
   }
   return lines;
+}
+
+/* largest font (<= LYRIC_SIZE_MAX, even steps) at which the line fits on one row */
+function fitLineSize(text) {
+  for (let s = LYRIC_SIZE_MAX; s > LYRIC_SIZE_MIN; s -= 2) {
+    ctx.font = fontStr('IB', s);
+    if (ctx.measureText(text).width <= LYRIC_W) return s;
+  }
+  return LYRIC_SIZE_MIN;
 }
 
 /* ------------------------------------------------------------------ text utils */
@@ -159,11 +169,13 @@ const LABEL_Y = 132;
 const TITLE_Y = 812;
 const ARTIST_Y = 866;
 const RATING_Y = 936;
-const PREV_Y = 1048;
 const CUR_CY = 1186;
-const NEXT_Y = 1400;
 const PROG_X0 = 90, PROG_X1 = W - 90, PROG_Y = 1582, PROG_H = 8;
 const TIMES_Y = 1630;
+
+/* Spotify-style lyric column: one row per line, scrolled vertically */
+const LYRIC_W = 940, LYRIC_SIZE_MAX = 54, LYRIC_SIZE_MIN = 26, LYRIC_INACTIVE = 34;
+const LYRIC_GAP = 128, LYRIC_TOP = 992, LYRIC_BOT = 1568, LYRIC_SLIDE = 0.42;
 
 /* ------------------------------------------------------------------ state */
 let COVER_IMG = null, BG_IMG = null, LINES = [], ENV = null, TOTAL = 0;
@@ -189,97 +201,80 @@ function activeIndex(t) {
   return idx;
 }
 
-function fitWords(words, maxW, sizes) {
-  for (const size of sizes) {
-    ctx.font = fontStr('IB', size);
-    const ww = words.map((w) => ctx.measureText(w).width);
-    const spW = ctx.measureText(' ').width;
-    const lines = []; let cur = [], curW = 0;
-    for (let i = 0; i < words.length; i++) {
-      const add = (cur.length ? spW : 0) + ww[i];
-      if (curW + add > maxW && cur.length) { lines.push({ idx: cur, w: curW }); cur = []; curW = 0; }
-      curW += (cur.length ? spW : 0) + ww[i];
-      cur.push(i);
-    }
-    if (cur.length) lines.push({ idx: cur, w: curW });
-    if (lines.length <= 2) return { size, lines, ww, spW };
-  }
-  return null;
-}
-
 function drawLyrics(t) {
   const i = activeIndex(t);
   if (i < 0) return;
   const cur = LINES[i];
-  const prev = i - 1 >= 0 ? LINES[i - 1] : null;
-  const next = i + 1 < LINES.length ? LINES[i + 1] : null;
   const localT = t - (cur.t + OFFSET);
-  const fade = eo(localT / 0.38);
+
+  // The column scrolls, Spotify-style: at every line change the whole stack
+  // glides up one row so the upcoming line rises into the centre while the
+  // line that was centred slides up and fades out. s = continuous position
+  // of the "centred row" in line indices.
+  const s = (i - 1) + eio(localT / LYRIC_SLIDE);
+  const last = LINES.length - 1;
 
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 
-  // previous line — dim, slides up and fades as the new one arrives
-  if (prev) {
-    ctx.globalAlpha = 0.26 * (1 - fade);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = fontStr('IM', 34);
-    let s = prev.text; while (s.length > 1 && ctx.measureText(s).width > 900) s = s.slice(0, -2) + '…';
-    ctx.fillText(s, CX - ctx.measureText(s).width / 2, PREV_Y - 16 * fade);
-    ctx.globalAlpha = 1;
-  }
+  for (let j = Math.max(0, i - 4); j <= Math.min(last, i + 4); j++) {
+    const L = LINES[j];
+    const d = j - s;                          // rows relative to the centre
+    const w = 1 - clamp(Math.abs(d));         // 1 centred, 0 one row away
+    const size = Math.min(lerp(LYRIC_INACTIVE, L.size, w), L.size);
+    const y = CUR_CY + d * LYRIC_GAP + size * 0.36;
+    const edge = clamp((y - LYRIC_TOP) / 70) * clamp((LYRIC_BOT - y) / 70);
+    if (edge <= 0.002) continue;
+    const alpha = lerp(0.26, 1, w) * edge;
+    const active = j === i;
 
-  // current line — karaoke
-  const fit = fitWords(cur.words, 940, [54, 48, 42, 38, 34]);
-  if (fit) {
-    const { size, lines, ww, spW } = fit;
-    const n = cur.words.length;
-    const span = Math.max(0.4, cur.tEnd - cur.t);
-    const per = clamp(span / (n + 0.8), 0.15, 0.42);
-    const lineH = size * 1.16;
-    const blockH = lines.length * lineH;
-    let y0 = CUR_CY - blockH / 2 + size * 0.78;
     ctx.font = fontStr('IB', size);
+    const words = L.words;
+    const spW = ctx.measureText(' ').width;
+    const ww = words.map((x) => ctx.measureText(x).width);
+    const totalW = ww.reduce((a, b) => a + b, 0) + spW * Math.max(0, words.length - 1);
+    let x = CX - totalW / 2;
 
-    for (let li = 0; li < lines.length; li++) {
-      const L = lines[li];
-      const y = y0 + li * lineH + 16 * (1 - fade);
-      let x = CX - L.w / 2;
-      for (let k = 0; k < L.idx.length; k++) {
-        const wi = L.idx[k];
-        const wStart = (cur.t + OFFSET) + wi * per;
-        const sung = t >= wStart;
-        const isActive = sung && t < wStart + per + 0.10;
-        if (isActive) {
-          ctx.save();
-          ctx.shadowColor = ACCENT; ctx.shadowBlur = 22 * fade;
-        }
-        ctx.globalAlpha = fade;
-        ctx.fillStyle = sung ? '#FFFFFF' : 'rgba(255,255,255,0.34)';
-        ctx.fillText(cur.words[wi], x, y);
-        if (isActive) ctx.restore();
-        x += ww[wi] + spW;
+    // karaoke pacing for the line being sung
+    let per = 0;
+    if (active) {
+      const span = Math.max(0.4, L.tEnd - L.t);
+      per = clamp(span / (words.length + 0.8), 0.15, 0.42);
+    }
+
+    for (let k = 0; k < words.length; k++) {
+      let sung = true, isNow = false;
+      if (active) {
+        const wStart = (L.t + OFFSET) + k * per;
+        sung = t >= wStart;
+        isNow = sung && t < wStart + per + 0.10;
       }
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = alpha;
+      if (isNow && w > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = ACCENT; ctx.shadowBlur = 22 * w;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(words[k], x, y);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = sung ? '#FFFFFF' : 'rgba(255,255,255,0.34)';
+        ctx.fillText(words[k], x, y);
+      }
+      x += ww[k] + spW;
     }
-    // soft accent underline under the active line, grows with progress through it
-    const done = clamp((t - (cur.t + OFFSET)) / Math.max(0.4, n * per));
-    if (done > 0) {
-      const uw = 120 * done, uy = y0 + (lines.length - 1) * lineH + size * 0.62 + 8;
-      ctx.globalAlpha = 0.85 * fade;
-      ctx.fillStyle = ACCENT;
-      roundRectPath(ctx, CX - uw / 2, uy, uw, 4, 2); ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  // next line — dim, sits below
-  if (next) {
-    ctx.globalAlpha = 0.22;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = fontStr('IR', 34);
-    let s = next.text; while (s.length > 1 && ctx.measureText(s).width > 900) s = s.slice(0, -2) + '…';
-    ctx.fillText(s, CX - ctx.measureText(s).width / 2, NEXT_Y);
     ctx.globalAlpha = 1;
+
+    // soft accent underline under the active row, grows with progress through it
+    if (active && w > 0.05) {
+      const done = clamp((t - (L.t + OFFSET)) / Math.max(0.4, words.length * per));
+      if (done > 0) {
+        const uw = 120 * done;
+        ctx.globalAlpha = 0.85 * alpha;
+        ctx.fillStyle = ACCENT;
+        roundRectPath(ctx, CX - uw / 2, y + size * 0.34, uw, 4, 2); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    }
   }
 }
 
