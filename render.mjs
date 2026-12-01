@@ -285,7 +285,7 @@ function drawLyrics(t) {
 
 function drawRating(t) {
   if (SCORE == null) return;
-  const reveal = eo((t - 1.0) / 1.4);
+  const reveal = eo((t - 0.85) / 2.2);
   const shown = SCORE * reveal;
   const fullStars = 5;
   const fillStars = (shown / OUT_OF) * fullStars;
@@ -294,18 +294,27 @@ function drawRating(t) {
   const rowW = totalW + 30 + numW;
   let x = CX - rowW / 2;
 
-  // stars
+  // stars: fill one after another (each pops + glows as it completes)
   for (let k = 0; k < fullStars; k++) {
-    const cx = x + sR + k * sGap, frac = clamp(fillStars - k);
-    starPath(ctx, cx, RATING_Y, sR);
+    const frac = clamp(fillStars - k);                       // 0..1 for this star
+    const toFull = fillStars - (k + 1);                      // <0 before full, >0 after
+    const pulse = frac > 0.02 ? Math.exp(-Math.pow(toFull / 0.10, 2)) : 0;
+    const scale = 1 + 0.16 * pulse;
+    const cx = x + sR + k * sGap;
+    ctx.save();
+    ctx.translate(cx, RATING_Y);
+    ctx.scale(scale, scale);
+    starPath(ctx, 0, 0, sR);
     ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill();
     if (frac > 0.02) {
       ctx.save();
-      starPath(ctx, cx, RATING_Y, sR); ctx.clip();
+      starPath(ctx, 0, 0, sR); ctx.clip();
+      if (pulse > 0.05) { ctx.shadowColor = ACCENT; ctx.shadowBlur = 26 * pulse; }
       ctx.fillStyle = ACCENT;
-      ctx.fillRect(cx - sR, RATING_Y - sR, 2 * sR * frac, 2 * sR);
+      ctx.fillRect(-sR, -sR, 2 * sR * frac, 2 * sR);
       ctx.restore();
     }
+    ctx.restore();
   }
   // score number
   const nx = x + totalW + 30;
@@ -385,10 +394,9 @@ function drawFrame(t) {
   // ---- lyrics
   drawLyrics(t + START);
 
-  // ---- progress bar (clip-relative when the job is a short cut, else true song position)
+  // ---- progress bar: fills across this clip; timecode = where we are in the SONG
   const songT = t + START;
-  const isClip = !!CFG.clip;
-  const prog = isClip ? clamp(t / Math.max(1, TOTAL)) : clamp(songT / Math.max(1, DURATION));
+  const prog = clamp(CFG.clip ? t / Math.max(1, TOTAL) : songT / Math.max(1, DURATION));
   const trackW = PROG_X1 - PROG_X0;
   g.fillStyle = 'rgba(255,255,255,0.14)';
   roundRectPath(g, PROG_X0, PROG_Y - PROG_H / 2, trackW, PROG_H, PROG_H / 2); g.fill();
@@ -409,7 +417,7 @@ function drawFrame(t) {
   g.font = `26px ${MONO}`;
   g.fillStyle = 'rgba(255,255,255,0.55)';
   g.textBaseline = 'alphabetic';
-  const el = fmt(isClip ? t : songT), tot = fmt(isClip ? TOTAL : DURATION);
+  const el = fmt(songT), tot = fmt(DURATION);
   g.fillText(el, PROG_X0, TIMES_Y);
   const tw = g.measureText(tot).width;
   g.fillText(tot, PROG_X1 - tw, TIMES_Y);
