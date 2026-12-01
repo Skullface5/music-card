@@ -263,18 +263,6 @@ function drawLyrics(t) {
       x += ww[k] + spW;
     }
     ctx.globalAlpha = 1;
-
-    // soft accent underline under the active row, grows with progress through it
-    if (active && w > 0.05) {
-      const done = clamp((t - (L.t + OFFSET)) / Math.max(0.4, words.length * per));
-      if (done > 0) {
-        const uw = 120 * done;
-        ctx.globalAlpha = 0.85 * alpha;
-        ctx.fillStyle = ACCENT;
-        roundRectPath(ctx, CX - uw / 2, y + size * 0.34, uw, 4, 2); ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-    }
   }
 }
 
